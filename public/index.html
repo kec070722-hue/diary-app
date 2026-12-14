@@ -1,0 +1,129 @@
+﻿<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>나의 일기장</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 720px; margin: 30px auto; padding: 0 16px; background: #fafafa; color: #222; }
+    form { background: #fff; border: 1px solid #ddd; padding: 16px; border-radius: 8px; margin-bottom: 24px; }
+    input, textarea, select { width: 100%; box-sizing: border-box; padding: 8px; margin: 6px 0 12px; border: 1px solid #ccc; border-radius: 4px; }
+    textarea { height: 90px; resize: vertical; }
+    button { padding: 8px 14px; border: 1px solid #333; background: #222; color: #fff; border-radius: 4px; cursor: pointer; margin-right: 6px; }
+    button.secondary { background: #fff; color: #222; }
+    button.danger { background: #b91c1c; border-color: #b91c1c; }
+    .diary-card { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 14px; margin-bottom: 12px; }
+    .diary-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .diary-title { font-weight: bold; font-size: 1.05rem; }
+    .diary-date { font-size: 0.8rem; color: #666; }
+    .diary-content { white-space: pre-wrap; margin: 10px 0; }
+  </style>
+</head>
+<body>
+  <h1>일기장</h1>
+  <form id="diaryForm">
+    <input type="hidden" id="editId" />
+    <label for="mood">기분</label>
+    <select id="mood">
+      <option value="😊">😊 좋음</option>
+      <option value="🙂">🙂 무난</option>
+      <option value="😢">😢 슬픔</option>
+      <option value="😡">😡 화남</option>
+      <option value="😴">😴 피곤</option>
+    </select>
+    <label for="title">제목</label>
+    <input type="text" id="title" placeholder="오늘의 일기 제목" required />
+    <label for="content">내용</label>
+    <textarea id="content" placeholder="오늘 있었던 일을 적어보세요..." required></textarea>
+    <button type="submit" id="submitBtn">일기 저장</button>
+    <button type="button" class="secondary" id="cancelBtn" style="display:none;">수정 취소</button>
+  </form>
+  <h2>일기 리스트</h2>
+  <div id="diaryList">불러오는 중...</div>
+  <script>
+    const API_URL = '/api/diaries';
+    const form = document.getElementById('diaryForm');
+    const editIdInput = document.getElementById('editId');
+    const moodInput = document.getElementById('mood');
+    const titleInput = document.getElementById('title');
+    const contentInput = document.getElementById('content');
+    const submitBtn = document.getElementById('submitBtn');
+    const cancelBtn = document.getElementById('cancelBtn');
+    const diaryList = document.getElementById('diaryList');
+
+    async function loadDiaries() {
+      const res = await fetch(API_URL);
+      const data = await res.json();
+      if (!res.ok) {
+        diaryList.innerHTML = `<p>목록을 불러오지 못했습니다: ${data.message || ''}</p>`;
+        return;
+      }
+      if (data.length === 0) {
+        diaryList.innerHTML = '<p>작성된 일기가 아직 없습니다.</p>';
+        return;
+      }
+      diaryList.innerHTML = data.map(item => `
+        <div class="diary-card">
+          <div class="diary-header">
+            <span class="diary-title">${item.mood || '😊'} ${escapeHtml(item.title)}</span>
+            <span class="diary-date">${new Date(item.createdAt).toLocaleString('ko-KR')}</span>
+          </div>
+          <p class="diary-content">${escapeHtml(item.content)}</p>
+          <div>
+            <button type="button" class="secondary" onclick="startEdit('${item._id}')">수정</button>
+            <button type="button" class="danger" onclick="deleteDiary('${item._id}')">삭제</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function escapeHtml(str = '') {
+      return str.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
+    }
+
+    window.startEdit = async function(id) {
+      const res = await fetch(API_URL);
+      const list = await res.json();
+      const target = list.find(d => d._id === id);
+      if (!target) return;
+      editIdInput.value = target._id;
+      moodInput.value = target.mood || '😊';
+      titleInput.value = target.title;
+      contentInput.value = target.content;
+      submitBtn.textContent = '수정 완료';
+      cancelBtn.style.display = 'inline-block';
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+
+    cancelBtn.addEventListener('click', resetForm);
+    function resetForm() {
+      editIdInput.value = '';
+      moodInput.value = '😊';
+      titleInput.value = '';
+      contentInput.value = '';
+      submitBtn.textContent = '일기 저장';
+      cancelBtn.style.display = 'none';
+    }
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const payload = { mood: moodInput.value, title: titleInput.value.trim(), content: contentInput.value.trim() };
+      const editId = editIdInput.value;
+      const url = editId ? `${API_URL}/${editId}` : API_URL;
+      const method = editId ? 'PUT' : 'POST';
+      const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      if (res.ok) { resetForm(); loadDiaries(); }
+      else { const err = await res.json(); alert(err.message || '오류가 발생했습니다.'); }
+    });
+
+    window.deleteDiary = async function(id) {
+      if (!confirm('이 일기를 삭제할까요?')) return;
+      const res = await fetch(`${API_URL}/${id}`, { method: 'DELETE' });
+      if (res.ok) loadDiaries();
+      else alert('삭제에 실패했습니다.');
+    };
+
+    loadDiaries();
+  </script>
+</body>
+</html>
